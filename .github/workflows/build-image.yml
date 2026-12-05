@@ -455,12 +455,23 @@ jobs:
           set -euxo pipefail
           REG="${IMAGE_REGISTRY@L}"
           mkdir -p ./output
+          # bib's anaconda-iso path looks up installer repos by "<ID>-<VERSION_ID>"
+          # only (no ID_LIKE fallback). Bazzite's os-release says ID=bazzite, so
+          # since 2026-11-02 it asked for "bazzite-45" and failed. Point it at the
+          # Fedora repos for the image's own release (--force-repo is upstream's
+          # documented escape hatch). These repos only feed the installer
+          # environment; the installed OS is the signed image itself.
+          FEDORA_VER="$(sudo podman run --rm --entrypoint sh "${REG}/${IMAGE_NAME}:stable" \
+            -c '. /usr/lib/os-release && echo "$VERSION_ID"')"
+          FEDORA="https://dl.fedoraproject.org/pub/fedora/linux"
           sudo podman run --rm --privileged \
             --security-opt label=type:unconfined_t \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
             -v "$(pwd)/bazzite/image.toml":/config.toml:ro \
             -v "$(pwd)/output":/output \
             quay.io/centos-bootc/bootc-image-builder:latest \
+            --force-repo "${FEDORA}/releases/${FEDORA_VER}/Everything/x86_64/os/" \
+            --force-repo "${FEDORA}/updates/${FEDORA_VER}/Everything/x86_64/" \
             --type anaconda-iso \
             --rootfs btrfs \
             --config /config.toml \

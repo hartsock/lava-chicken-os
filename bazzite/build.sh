@@ -13,6 +13,8 @@ echo "${LAVA_GITHUB_USER:-hartsock}" > "$PAY/github-user"
 echo "${LAVA_BOX_NAME:-nugget}" > "$PAY/box-name"
 # Variant marker (stable|deck) — provisioning branches on this (see #23).
 echo "${LAVA_VARIANT:-stable}" > "$PAY/variant"
+# GPU flavor (amd|nvidia): which image line this is; `lacos mode` refuses lines we do not build.
+echo "${LAVA_GPU:-amd}" > "$PAY/gpu"
 # VERSION is synced into $PAY by CI; also surface it for `bootc`/support.
 [ -r "$PAY/VERSION" ] && install -D -m0644 "$PAY/VERSION" /etc/lava-chicken/version || true
 

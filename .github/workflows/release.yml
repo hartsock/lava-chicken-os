@@ -1,10 +1,10 @@
 # Release = promote the current UNSTABLE tip to the STABLE channel.
 #
 # Channels are just image tags a box tracks (see `lacos channel`):
-#   unstable  ->  :stable  / :deck            (rebuilt on every merge; bleeding edge)
-#   stable    ->  :stable-release / :deck-release  (moved ONLY here, on a release)
+#   unstable  ->  :stable  / :deck / :nvidia   (rebuilt on every merge; bleeding edge)
+#   stable    ->  :stable-release / :deck-release / :nvidia-release  (moved ONLY here, on a release)
 #
-# Publishing a GitHub release snapshots the current :stable/:deck images to the
+# Publishing a GitHub release snapshots the current :stable/:deck/:nvidia images to the
 # -release tags (+ an immutable :<variant>-<tag> pin). Boxes on the stable channel
 # then only move forward when you cut a release. This assumes unstable is green +
 # soaked when you release (that's the human gate; #1120 is the agent that proposes it).
@@ -48,7 +48,7 @@ jobs:
           [ -n "$tag" ] || { echo "::error::release tag sanitizes to empty"; exit 1; }
           command -v skopeo >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq skopeo; }
           promoted=0
-          for v in stable deck; do
+          for v in stable deck nvidia; do
             # A fork (or main before a :deck build exists) may not publish this variant;
             # skip it cleanly instead of failing the job mid-promotion.
             if ! digest="$(skopeo inspect --format '{{.Digest}}' "docker://${reg}:${v}" 2>/dev/null)"; then

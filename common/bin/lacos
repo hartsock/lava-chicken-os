@@ -70,6 +70,8 @@ usage: lacos <command>
   upgrade       fetch the latest OS: 'sudo lacos upgrade' stages it (reboot later),
                 --now stages + reboots, --check just looks
   channel       show/switch update channel: 'sudo lacos channel stable|unstable'
+  updates       when updates download: 'lacos updates' shows it,
+                'sudo lacos updates time 05:00' picks the time (default|off|on)
                 (stable = tested releases only; unstable = every change from main)
   models        pull/refresh the LLM models (qwen2.5-coder + embeddings)
   apps          install/refresh the creative + gaming apps (Flatpaks + MCreator)
@@ -186,6 +188,11 @@ case "${1:-help}" in
     shift
     if d="$(find_bin lacos-doctor)"; then exec "$d" "$@"
     else echo "lacos-doctor not found" >&2; exit 1; fi
+    ;;
+  updates|autoupdate)
+    shift
+    if u="$(find_bin lacos-updates)"; then exec "$u" "$@"
+    else echo "lacos-updates not found" >&2; exit 1; fi
     ;;
   vr)
     shift

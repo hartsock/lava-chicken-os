@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# lacos updates — show or choose WHEN the box downloads OS/app updates.
+#
+# LaCOS rides Bazzite's updater (uupd.timer: OS image + Flatpaks). The DISTRO
+# keeps upstream's schedule (Bazzite ships daily ~04:00 with a short random
+# delay). The time is a per-household choice, made in `lacos setup` or here.
+# It is stored as a systemd drop-in in /etc, which survives every image update:
+#   /etc/systemd/system/uupd.timer.d/50-lacos-schedule.conf
+# and recorded in /etc/lava-chicken/site.conf (LAVA_UPDATE_TIME / LAVA_AUTO_UPDATES).
+#
+# Updates are DOWNLOADED + STAGED at that time and take effect at the next
+# restart. The box is never rebooted out from under a kid. A box that was off
+# at the scheduled time catches up shortly after it next boots (Persistent=).
+set -uo pipefail
+
+TIMER=uupd.timer
+DROPIN_DIR=/etc/systemd/system/uupd.timer.d
+DROPIN="$DROPIN_DIR/50-lacos-schedule.conf"
+SITE=/etc/lava-chicken/site.conf
+
+have_timer() { systemctl cat "$TIMER" >/dev/null 2>&1; }
+need_root()  { [ "$(id -u)" = 0 ] || { echo "This needs admin rights. Run:  sudo lacos updates $*" >&2; exit 1; }; }
+save() { # key value -> site.conf (same format as lacos setup)
+  install -d -m0755 /etc/lava-chicken
+  sed -i "/^$1=/d" "$SITE" 2>/dev/null || true
+  printf '%s=%q\n' "$1" "$2" >>"$SITE"
+}
+unsave() { sed -i "/^$1=/d" "$SITE" 2>/dev/null || true; }
+reload() { systemctl daemon-reload; }
+
+# Normalize H:MM / HH:MM (24-hour) -> HH:MM, or fail.
+norm_time() {
+  local t="$1" h m
+  [[ "$t" =~ ^([01]?[0-9]|2[0-3]):([0-5][0-9])$ ]] || return 1
+  h=$((10#${BASH_REMATCH[1]})); m=${BASH_REMATCH[2]}
+  printf '%02d:%s\n' "$h" "$m"
+}
+
+status() {
+  if ! have_timer; then
+    echo "Automatic updates: not managed by LaCOS on this system (no $TIMER; e.g. SteamOS updates itself)."
+    return 0
+  fi
+  local enabled sched next
+  enabled="$(systemctl is-enabled "$TIMER" 2>/dev/null || echo unknown)"
+  sched="$(systemctl show "$TIMER" -p TimersCalendar --value 2>/dev/null \
+            | sed -n 's/.*OnCalendar=\([^;]*\);.*/\1/p' | sed 's/ *$//' | head -1)"
+  next="$(systemctl show "$TIMER" -p NextElapseUSecRealtime --value 2>/dev/null)"
+  if [ "$enabled" != enabled ]; then
+    echo "Automatic updates: OFF   (turn on:  sudo lacos updates on)"
+  elif [ -f "$DROPIN" ]; then
+    echo "Automatic updates: ON, daily at ${sched##* }   (your choice; reset: sudo lacos updates default)"
+  else
+    echo "Automatic updates: ON, distro default (${sched:-unknown})"
+  fi
+  [ "$enabled" = enabled ] && [ -n "$next" ] && echo "Next check:        $next (+ up to 15 min random delay)"
+  if command -v rpm-ostree >/dev/null 2>&1; then   # rpm-ostree --json works without root
+    local img
+    img="$(rpm-ostree status --json 2>/dev/null | python3 -c 'import json,sys
+d=json.load(sys.stdin)["deployments"]
+b=[x for x in d if x.get("booted")]
+print(b[0].get("container-image-reference","") if b else "")
+print("STAGED" if any(x.get("staged") for x in d) else "")' 2>/dev/null)"
+    [ -n "$(head -1 <<<"$img")" ] && echo "Tracking image:    $(head -1 <<<"$img")"
+    case "$img" in *containers-storage:*)
+      echo "  !! a LOCALLY built image gets no updates. Switch to a published one, e.g.:"
+      echo "     sudo bootc switch ghcr.io/<owner>/lava-chicken-os:<stable|deck|nvidia>";;
+    esac
+    grep -q STAGED <<<"$img" && echo "Update downloaded: yes, it applies at the next restart"
+  fi
+  echo "Clock / timezone:  $(date +'%H:%M %Z')  (times above are in this zone; fix with: sudo timedatectl set-timezone <Area/City>)"
+  echo "Change it:         sudo lacos updates time 05:00   |  default  |  off  |  on"
+}
+
+case "${1:-status}" in
+  status|show) status ;;
+  time|at)
+    shift; [ $# -ge 1 ] || { echo "usage: sudo lacos updates time HH:MM   (24-hour, e.g. 05:00)" >&2; exit 2; }
+    t="$(norm_time "$1")" || { echo "'$1' isn't a 24-hour time like 05:00 or 23:30" >&2; exit 2; }
+    have_timer || { echo "No $TIMER here; this system manages its own updates." >&2; exit 1; }
+    need_root time "$1"
+    install -d -m0755 "$DROPIN_DIR"
+    cat >"$DROPIN" <<EOF
+# Written by 'lacos updates time' / 'lacos setup': this household's update time.
+# Remove with 'sudo lacos updates default' to go back to the distro default.
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* ${t}:00
+EOF
+    save LAVA_UPDATE_TIME "$t"; save LAVA_AUTO_UPDATES on
+    reload; systemctl enable -q "$TIMER"; systemctl restart "$TIMER"
+    echo "Automatic updates will download daily at $t ($(date +%Z)) and apply at the next restart."
+    echo "(If today's $t has already passed, a catch-up check may start right away; it only downloads.)"
+    ;;
+  default|reset)
+    have_timer || { echo "No $TIMER here; this system manages its own updates." >&2; exit 1; }
+    need_root default
+    rm -f "$DROPIN"; rmdir "$DROPIN_DIR" 2>/dev/null || true
+    unsave LAVA_UPDATE_TIME; save LAVA_AUTO_UPDATES on
+    reload; systemctl enable -q "$TIMER"; systemctl restart "$TIMER"
+    echo "Back to the distro's default update time."
+    ;;
+  off|disable)
+    have_timer || { echo "No $TIMER here; this system manages its own updates." >&2; exit 1; }
+    need_root off
+    systemctl disable -q --now "$TIMER"; save LAVA_AUTO_UPDATES off
+    echo "Automatic updates are OFF. Update by hand with:  sudo lacos upgrade"
+    ;;
+  on|enable)
+    have_timer || { echo "No $TIMER here; this system manages its own updates." >&2; exit 1; }
+    need_root on
+    systemctl enable -q --now "$TIMER"; save LAVA_AUTO_UPDATES on
+    echo "Automatic updates are ON."; status
+    ;;
+  -h|--help|help)
+    echo "usage: lacos updates [status | time HH:MM | default | off | on]" ;;
+  *) echo "usage: lacos updates [status | time HH:MM | default | off | on]" >&2; exit 2 ;;
+esac

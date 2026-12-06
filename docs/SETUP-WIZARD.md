@@ -30,6 +30,7 @@ from the answers. Run it when you're ready; nothing here is baked or automatic.
 | **Streaming** | Low-latency game streaming over WireGuard? | show this box's WG pubkey to add on the hub (`wg-add-peer.sh`); paste the peer config. (Sunshine itself is already set up — reminds you to pair once.) |
 | **Kids** | Kid usernames + autologin target? *(default: none; e.g. `kid1 kid2`, autologin first)* | reconcile accounts + SDDM autologin |
 | **Models** | Model set? *(default `qwen2.5-coder:7b` + `nomic-embed-text`)* | write `/etc/lava-chicken/models.conf`; `lacos models` |
+| **Updates** | Daily time to download updates? *(blank = distro default, Bazzite's ~04:00; `off` = manual)* | `lacos updates time HH:MM` → drop-in `/etc/systemd/system/uupd.timer.d/50-lacos-schedule.conf`; writes `LAVA_UPDATE_TIME` / `LAVA_AUTO_UPDATES`. Updates download then and **apply at the next restart**; a box that was off catches up after boot. Change any time with `sudo lacos updates time 05:00 \| default \| off \| on` |
 
 Unknown/`no` answers are recorded so a re-run doesn't re-ask what you've settled.
 

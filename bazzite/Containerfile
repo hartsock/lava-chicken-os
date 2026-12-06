@@ -21,6 +21,8 @@ ARG LAVA_BOX_NAME=nugget
 # /usr/share/lava-chicken/variant so first-boot provisioning can branch
 # (e.g. 30-users.sh must NOT force an SDDM plasma autologin on deck).
 ARG LAVA_VARIANT=stable
+# GPU flavor of the base (amd|nvidia) — baked to /usr/share/lava-chicken/gpu.
+ARG LAVA_GPU=amd
 
 # 1. Drop the system files into the image rootfs (system_files/ mirrors real
 #    rootfs paths). CI syncs ../common -> system_files/usr/share/lava-chicken
@@ -30,7 +32,7 @@ COPY system_files/ /
 
 # 2. Build-time enablement.
 COPY build.sh /tmp/build.sh
-RUN LAVA_GITHUB_USER="${LAVA_GITHUB_USER}" LAVA_BOX_NAME="${LAVA_BOX_NAME}" LAVA_VARIANT="${LAVA_VARIANT}" /tmp/build.sh && \
+RUN LAVA_GITHUB_USER="${LAVA_GITHUB_USER}" LAVA_BOX_NAME="${LAVA_BOX_NAME}" LAVA_VARIANT="${LAVA_VARIANT}" LAVA_GPU="${LAVA_GPU}" /tmp/build.sh && \
     rm -f /tmp/build.sh
 
 # 3. Finalize: lint the composed bootc image. This replaces the deprecated

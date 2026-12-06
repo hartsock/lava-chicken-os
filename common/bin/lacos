@@ -24,10 +24,12 @@ resume_autoupdate() { systemctl start uupd.timer 2>/dev/null || true; }
 
 # Parse the booted bootc image ref into "BASE VARIANT CHANNEL", e.g.
 #   ghcr.io/hartsock/lava-chicken-os stable unstable
-# variant = stable|deck (desktop|Game-Mode); channel is one of:
-#   unstable  bare :stable / :deck tag        (rolling; every merge)
-#   stable    :stable-release / :deck-release (moved only on a release)
-#   pinned    :stable-<ver> / :deck-<ver>     (an immutable release pin — DON'T move it silently)
+# variant = the image LINE: stable|deck (desktop|Game-Mode) or nvidia (the desktop on
+# the NVIDIA base). Channel tags are built from it, so a channel switch keeps an
+# NVIDIA box on NVIDIA images. channel is one of:
+#   unstable  bare :stable / :deck / :nvidia tag            (rolling; every merge)
+#   stable    :stable-release / :deck-release / :nvidia-release (moved only on a release)
+#   pinned    :stable-<ver> / :deck-<ver> / :nvidia-<ver>   (an immutable release pin — DON'T move it silently)
 #   unknown   a ref we don't recognize (a fork's custom tag)
 # The variant is matched against a KNOWN SET, not string-stripped, so the immutable
 # :<variant>-<version> pins that release.yml creates are recognized as pins (not
@@ -40,10 +42,13 @@ box_ref() {
   case "$tag" in
     stable)         variant=stable; channel=unstable ;;
     deck)           variant=deck;   channel=unstable ;;
+    nvidia)         variant=nvidia; channel=unstable ;;
     stable-release) variant=stable; channel=stable ;;
     deck-release)   variant=deck;   channel=stable ;;
+    nvidia-release) variant=nvidia; channel=stable ;;
     stable-*)       variant=stable; channel=pinned ;;
     deck-*)         variant=deck;   channel=pinned ;;
+    nvidia-*)       variant=nvidia; channel=pinned ;;
     *)              variant="$tag"; channel=unknown ;;
   esac
   printf '%s %s %s\n' "$base" "$variant" "$channel"
@@ -86,6 +91,7 @@ case "${1:-help}" in
     v="$(cat /usr/share/lava-chicken/variant 2>/dev/null || echo '?')"
     case "$v" in deck) echo "  boot mode                    console (Game Mode)";;
                  stable) echo "  boot mode                    desktop";; esac
+    printf '  %-30s %s\n' "graphics" "$(cat /usr/share/lava-chicken/gpu 2>/dev/null || echo amd)"
     if [ -s /var/lib/lava-chicken/firstboot.failed-steps ]; then
       echo "  !! provisioning steps FAILED: $(tr '\n' ' ' < /var/lib/lava-chicken/firstboot.failed-steps)"
       echo "     re-run each: sudo bash /usr/share/lava-chicken/provision/<step>"
@@ -110,6 +116,13 @@ case "${1:-help}" in
     esac
     command -v bootc >/dev/null 2>&1       || { echo "mode switching needs the bootc-based (Bazzite) image; this box doesn't have bootc." >&2; exit 1; }
     if [ "$want" = "$cur" ]; then echo "Already in $wantname mode — nothing to do."; exit 0; fi
+    # Console mode is only built on the AMD/Intel base: there is no deck image for
+    # NVIDIA boxes, and switching to :deck would drop the NVIDIA driver.
+    if [ "$(cat /usr/share/lava-chicken/gpu 2>/dev/null || echo amd)" = nvidia ]; then
+      echo "Console mode isn't available for NVIDIA graphics yet (no NVIDIA console image)." >&2
+      echo "Steam's Big Picture mode (from the desktop) gives the same couch experience." >&2
+      exit 1
+    fi
     [ "$(id -u)" = 0 ] || { echo "This needs admin rights — run:  sudo lacos mode $1"; exit 1; }
     # Derive base + CURRENT CHANNEL from what's booted, so a forked registry keeps
     # working AND switching variant preserves the channel (mode x channel compose:

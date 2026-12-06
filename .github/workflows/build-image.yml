@@ -46,10 +46,23 @@ jobs:
       matrix:
         include:
           # :stable — KDE desktop-first.  :deck — boot-to-Game-Mode (SteamOS UX). See #23.
+          # :nvidia — the :stable desktop on Bazzite's NVIDIA base (open kernel module:
+          #   GTX 16xx / RTX, Turing+). Mesa-only bases leave an NVIDIA card on nouveau:
+          #   no proprietary driver, no NVENC for wireless VR / streaming.
+          # variant = boot mode (provisioning branches on it); tag = the image line a box
+          # tracks; gpu = baked GPU-flavor marker.
           - variant: stable
+            tag: stable
+            gpu: amd
             base: ghcr.io/ublue-os/bazzite:stable
           - variant: deck
+            tag: deck
+            gpu: amd
             base: ghcr.io/ublue-os/bazzite-deck:stable
+          - variant: stable
+            tag: nvidia
+            gpu: nvidia
+            base: ghcr.io/ublue-os/bazzite-nvidia-open:stable
     runs-on: ubuntu-24.04 # podman v4+ / newer buildah; 22.04 ships podman v3 (too old)
     permissions:
       contents: read
@@ -95,6 +108,7 @@ jobs:
               --file bazzite/Containerfile \
               --build-arg "BASE_IMAGE=${{ matrix.base }}" \
               --build-arg "LAVA_VARIANT=${{ matrix.variant }}" \
+              --build-arg "LAVA_GPU=${{ matrix.gpu }}" \
               --build-arg "LAVA_GITHUB_USER=${{ steps.cfg.outputs.gh_user }}" \
               --build-arg "LAVA_BOX_NAME=${{ vars.LAVA_BOX_NAME || 'nugget' }}" \
               --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
@@ -265,6 +279,15 @@ jobs:
             # variant marker must match the matrix leg that built this image
             v=$(cat /usr/share/lava-chicken/variant 2>/dev/null || echo missing)
             [ "$v" = "${{ matrix.variant }}" ] || { echo "variant marker $v != expected ${{ matrix.variant }}"; fail=1; }
+            # GPU-flavor marker; an nvidia leg must really carry the driver (a base
+            # rename upstream must not silently ship a nouveau-only "nvidia" image)
+            g=$(cat /usr/share/lava-chicken/gpu 2>/dev/null || echo missing)
+            [ "$g" = "${{ matrix.gpu }}" ] || { echo "gpu marker $g != expected ${{ matrix.gpu }}"; fail=1; }
+            if [ "$g" = nvidia ]; then
+              find /usr/lib/modules -name "nvidia.ko*" 2>/dev/null | grep -q . \
+                || { echo "nvidia kernel module missing from the nvidia image"; fail=1; }
+              command -v nvidia-smi >/dev/null || { echo "nvidia-smi missing from the nvidia image"; fail=1; }
+            fi
             [ "$fail" = 0 ] && echo "nugget layer OK" || { echo "SMOKE FAILED"; exit 1; }
           '
 
@@ -357,11 +380,11 @@ jobs:
           set -euxo pipefail
           REG="${IMAGE_REGISTRY@L}"          # force-lowercase owner (GHCR requirement)
           DEST="${REG}/${IMAGE_NAME}"
-          # :stable carries the canonical version/sha tags; :deck gets its own set.
-          if [ "${{ matrix.variant }}" = stable ]; then
+          # :stable carries the canonical version/sha tags; :deck / :nvidia get their own set.
+          if [ "${{ matrix.tag }}" = stable ]; then
             TAGS="stable v${{ steps.cfg.outputs.version }} ${{ steps.cfg.outputs.sha7 }}"
           else
-            TAGS="deck deck-v${{ steps.cfg.outputs.version }}"
+            TAGS="${{ matrix.tag }} ${{ matrix.tag }}-v${{ steps.cfg.outputs.version }}"
           fi
           for tag in $TAGS; do
             sudo podman tag "${IMAGE_NAME}:build" "${DEST}:${tag}"
@@ -422,9 +445,16 @@ jobs:
               || echo "::warning::could not re-enable ${wf}"
           done
 
+  # One installer per desktop image line. The ISO's ostreecontainer ref is the image
+  # it was built from, so an installed box tracks THAT line for updates: an NVIDIA
+  # box must be installed from the :nvidia ISO or `bootc upgrade` lands it on :stable.
   build-iso:
     needs: image-gate
     if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [stable, nvidia]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -448,7 +478,7 @@ jobs:
           # runroot -> "runroot must be set").
           echo "${{ secrets.GITHUB_TOKEN }}" \
             | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-          sudo podman pull "${IMAGE_REGISTRY@L}/${IMAGE_NAME}:stable"
+          sudo podman pull "${IMAGE_REGISTRY@L}/${IMAGE_NAME}:${{ matrix.tag }}"
 
       - name: Build Anaconda install ISO
         run: |
@@ -461,7 +491,7 @@ jobs:
           # Fedora repos for the image's own release (--force-repo is upstream's
           # documented escape hatch). These repos only feed the installer
           # environment; the installed OS is the signed image itself.
-          FEDORA_VER="$(sudo podman run --rm --entrypoint sh "${REG}/${IMAGE_NAME}:stable" \
+          FEDORA_VER="$(sudo podman run --rm --entrypoint sh "${REG}/${IMAGE_NAME}:${{ matrix.tag }}" \
             -c '. /usr/lib/os-release && echo "$VERSION_ID"')"
           FEDORA="https://dl.fedoraproject.org/pub/fedora/linux"
           sudo podman run --rm --privileged \
@@ -475,7 +505,7 @@ jobs:
             --type anaconda-iso \
             --rootfs btrfs \
             --config /config.toml \
-            "${REG}/${IMAGE_NAME}:stable"
+            "${REG}/${IMAGE_NAME}:${{ matrix.tag }}"
 
       - name: Fix output ownership (bib writes as root)
         run: sudo chown -R "$(id -u):$(id -g)" ./output
@@ -483,7 +513,8 @@ jobs:
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:
-          name: lava-chicken-os-installer
+          # :stable keeps the historical artifact name; other lines get a suffix.
+          name: ${{ matrix.tag == 'stable' && 'lava-chicken-os-installer' || format('lava-chicken-os-installer-{0}', matrix.tag) }}
           path: ./output/**/*.iso
           if-no-files-found: error
 

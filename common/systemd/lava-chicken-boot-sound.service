@@ -16,8 +16,9 @@ ConditionPathExists=/var/lib/lava-chicken/boot-sound.wav
 Type=simple
 EnvironmentFile=-/etc/lava-chicken/boot-sound.conf
 ExecStart=/usr/share/lava-chicken/bin/play-boot-sound /var/lib/lava-chicken/boot-sound.wav
-# Wrapper poll ceiling is ~20s; keep the timeout safely above it.
-TimeoutStartSec=30
+# Type=simple is "started" at exec, so TimeoutStartSec never bounded playback.
+# RuntimeMaxSec is the real backstop: ~20s of probing + one play (song + 5s).
+RuntimeMaxSec=120
 
 [Install]
 WantedBy=multi-user.target

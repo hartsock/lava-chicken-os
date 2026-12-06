@@ -15,7 +15,30 @@ if [ "$LAVA_BOOTSOUND_GAMEMODE" = 0 ] && \
   exit 0
 fi
 
-play() { timeout 15 aplay -q -D "$1" "$WAV" >/dev/null 2>&1; }
+# Size the per-attempt timeout from the WAV itself. A fixed `timeout 15` against
+# the default 15.0s render killed every SUCCESSFUL play just before it finished
+# (exit 124), which the loop read as "device failed" -> replayed the song on
+# every card, 40 passes over (~40 min of boot sound with the desktop up).
+# Canonical WAV: byte rate is the u32 LE at offset 28, data follows a 44B header.
+wav_seconds() {
+  local size rate
+  size=$(stat -c %s "$WAV" 2>/dev/null) || return 1
+  rate=$(od -An -t u4 -j 28 -N 4 "$WAV" 2>/dev/null | tr -d ' ') || return 1
+  [ -n "$rate" ] && [ "$rate" -gt 0 ] 2>/dev/null || return 1
+  echo $(( (size - 44 + rate - 1) / rate ))
+}
+DUR=$(wav_seconds) || DUR=30
+[ "$DUR" -ge 1 ] 2>/dev/null || DUR=30
+PLAY_TIMEOUT=$(( DUR + 5 ))
+
+# -N: non-blocking open, so a busy PCM fails fast instead of hanging the attempt.
+# Exit codes: 0 = played -> done. 124 = timed out MID-play (the device accepted
+# the stream but never drained) -> also done: never replay; a clipped chime beats
+# a looping one. Anything else = device refused -> try the next one.
+play() {
+  timeout "$PLAY_TIMEOUT" aplay -N -q -D "$1" "$WAV" >/dev/null 2>&1
+  case $? in 0|124) return 0 ;; *) return 1 ;; esac
+}
 
 # A pinned card wins — avoids blasting an HDMI TV or a dead analog jack.
 if [ -n "${LAVA_BOOTSOUND_CARD:-}" ]; then
@@ -24,7 +47,7 @@ if [ -n "${LAVA_BOOTSOUND_CARD:-}" ]; then
 fi
 
 # Otherwise retry-play: enumeration != playable, so ATTEMPT a real play and retry.
-for _ in $(seq 1 40); do                           # ~20s ceiling < TimeoutStartSec=30
+for _ in $(seq 1 40); do                           # ~20s of probing; one play ends it
   [ -d /dev/snd ] || { sleep 0.5; continue; }
   play default && exit 0                            # honors /etc/asound.conf if present
   for c in $(awk '/^ *[0-9]+ \[/{gsub(/[^0-9]/,"",$1);print $1}' /proc/asound/cards 2>/dev/null); do

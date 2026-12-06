@@ -118,9 +118,15 @@ Rare — but the whole design assumes it *can* happen, which is why the previous
 version is always kept. To go back to it:
 
 ```bash
-sudo bootc rollback
+sudo lacos rollback      # shows what you're going back to, then does it
 systemctl reboot
 ```
+
+(`sudo bootc rollback` is the same thing underneath.) **If the box won't even
+start**, restart it and pick the older entry in the boot menu; that's the same
+previous version. Automatic updates will offer the newer version again at their
+next check, so to stay put until a fix ships: `sudo lacos updates off`, and
+later `sudo lacos updates on`.
 
 You're back on the version that worked, with the kids' files untouched. Then run
 `lacos doctor`, and if you can, [open an

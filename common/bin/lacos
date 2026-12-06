@@ -70,6 +70,8 @@ usage: lacos <command>
   upgrade       fetch the latest OS: 'sudo lacos upgrade' stages it (reboot later),
                 --now stages + reboots, --check just looks
   channel       show/switch update channel: 'sudo lacos channel stable|unstable'
+  rollback      undo the last OS update: 'sudo lacos rollback', then restart
+                (box won't start? pick the older entry in the boot menu)
   updates       when updates download: 'lacos updates' shows it,
                 'sudo lacos updates time 05:00' picks the time (default|off|on)
                 (stable = tested releases only; unstable = every change from main)
@@ -94,6 +96,7 @@ case "${1:-help}" in
     case "$v" in deck) echo "  boot mode                    console (Game Mode)";;
                  stable) echo "  boot mode                    desktop";; esac
     printf '  %-30s %s\n' "graphics" "$(cat /usr/share/lava-chicken/gpu 2>/dev/null || echo amd)"
+    echo "  undo the last OS update      sudo lacos rollback"
     if [ -s /var/lib/lava-chicken/firstboot.failed-steps ]; then
       echo "  !! provisioning steps FAILED: $(tr '\n' ' ' < /var/lib/lava-chicken/firstboot.failed-steps)"
       echo "     re-run each: sudo bash /usr/share/lava-chicken/provision/<step>"
@@ -219,6 +222,7 @@ case "${1:-help}" in
       echo "Downloaded — it takes effect on the NEXT restart. Reboot when no one is mid-game:"
       echo "  systemctl reboot        (or the power menu; or:  sudo lacos upgrade --now)"
       echo "After it reboots, confirm the box is healthy:  lacos doctor"
+      echo "Something broke after the update?  sudo lacos rollback   (then restart)"
     }
     case "$sub" in
       --check|check)
@@ -287,6 +291,44 @@ case "${1:-help}" in
       resume_autoupdate
       echo "Couldn't switch to ${base}:${newtag}." >&2
       [ "$want" = stable ] && echo "The stable channel may have no release yet — check the project's Releases page, then try again." >&2
+      exit 1
+    fi
+    ;;
+  rollback|undo)
+    # Parent-friendly `bootc rollback`: the previous OS version is always kept.
+    # Anyone can look; doing it needs admin. Shows what you'd go back TO first.
+    command -v bootc >/dev/null 2>&1 || { echo "Rollback needs the bootc-based (Bazzite) image; this box doesn't have bootc." >&2; exit 1; }
+    deps="$(rpm-ostree status --json 2>/dev/null | python3 -c 'import json,sys
+d=json.load(sys.stdin)["deployments"]
+def v(x): return (x.get("version") or "?")+"  ("+(x.get("container-image-reference") or "?").split(":",1)[-1]+")"
+b=[x for x in d if x.get("booted")]; o=[x for x in d if not x.get("booted") and not x.get("staged")]
+s=[x for x in d if x.get("staged")]
+print("running   "+(v(b[0]) if b else "?"))
+print("previous  "+(v(o[0]) if o else "none"))
+print("staged    "+(v(s[0]) if s else "none"))' 2>/dev/null)"
+    echo "Lava Chicken OS versions on this box:"
+    sed 's/^/  /' <<<"${deps:-  (could not read rpm-ostree status)}"
+    if [ "$(id -u)" != 0 ]; then
+      echo
+      echo "To go back to the previous version:  sudo lacos rollback   (then restart)"
+      echo "Box won't start at all? Restart and pick the older entry in the boot menu."
+      exit 0
+    fi
+    grep -q "^previous  none" <<<"$deps" && { echo "There's no previous version to go back to." >&2; exit 1; }
+    # Stop the auto-updater for THIS boot: if it ran before the restart it would
+    # stage the newer version right back on top of the rollback. The timer is
+    # enabled, so it comes back by itself after the restart.
+    pause_autoupdate
+    if bootc rollback; then
+      echo
+      echo "Done. Restart to finish going back:  systemctl reboot"
+      echo "Kids' files and settings are untouched; only the OS version changes."
+      echo "Note: automatic updates will offer the newer version again at the next check."
+      echo "  To stay on this version until a fix ships:  sudo lacos updates off"
+      echo "  (turn them back on later:  sudo lacos updates on)"
+    else
+      resume_autoupdate
+      echo "bootc rollback failed — nothing changed. Try again, or pick the older entry in the boot menu." >&2
       exit 1
     fi
     ;;

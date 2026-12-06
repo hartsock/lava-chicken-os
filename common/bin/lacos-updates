@@ -68,6 +68,7 @@ print("STAGED" if any(x.get("staged") for x in d) else "")' 2>/dev/null)"
     esac
     grep -q STAGED <<<"$img" && echo "Update downloaded: yes, it applies at the next restart"
   fi
+  echo "Update broke something? sudo lacos rollback  (box won't start: pick the older boot-menu entry)"
   echo "Clock / timezone:  $(date +'%H:%M %Z')  (times above are in this zone; fix with: sudo timedatectl set-timezone <Area/City>)"
   echo "Change it:         sudo lacos updates time 05:00   |  default  |  off  |  on"
 }

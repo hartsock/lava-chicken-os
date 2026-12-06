@@ -146,6 +146,10 @@ jobs:
             /usr/bin/lacos help 2>/dev/null | grep -q "^  updates " \
               || { echo "lacos is missing the updates command"; fail=1; }
             need_x /usr/share/lava-chicken/bin/lacos-updates
+            # the "undo an update" escape hatch must be discoverable
+            /usr/bin/lacos help 2>/dev/null | grep -q "^  rollback " \
+              || { echo "lacos is missing the rollback command"; fail=1; }
+            need_f /usr/lib/motd.d/60-lava-chicken
             [ ! -e /etc/systemd/system/uupd.timer.d/50-lacos-schedule.conf ] \
               || { echo "image bakes an update schedule; that is the household's choice"; fail=1; }
             need_f /usr/share/lava-chicken/vr/ports.env

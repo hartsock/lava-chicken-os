@@ -1,0 +1,2 @@
+Lava Chicken OS: health check: lacos doctor   ·   undo the last OS update: sudo lacos rollback (then restart)
+  Box won't start? Restart and pick the older entry in the boot menu.

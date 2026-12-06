@@ -297,6 +297,24 @@ if [ -n "${MODELS// /}" ]; then
   fi
 fi
 
+# 8) automatic updates -----------------------------------------------------
+# WHEN the box downloads updates is the household's call, not the distro's: the
+# image keeps the upstream default; an answer here becomes a drop-in in /etc
+# (survives updates). Updates apply at the next restart, never mid-game.
+if command -v systemctl >/dev/null 2>&1 && systemctl cat uupd.timer >/dev/null 2>&1; then
+  ut="$(ask "Daily time to download updates (24-hour HH:MM, e.g. 05:00; blank = distro default; 'off' = manual only)?" \
+    "${LAVA_UPDATE_TIME:-}")"
+  case "${ut:-}" in
+    "")  if sudo lacos updates default >/dev/null; then say "updates: distro default schedule"
+         else setup_ready=false; say "update schedule step failed — re-run: sudo lacos updates default"; fi ;;
+    off|OFF|no|none|manual)
+         if sudo lacos updates off >/dev/null; then say "updates: OFF (manual: sudo lacos upgrade)"
+         else setup_ready=false; say "update schedule step failed — re-run: sudo lacos updates off"; fi ;;
+    *)   if sudo lacos updates time "$ut"; then :
+         else setup_ready=false; say "'$ut' wasn't accepted — re-run: sudo lacos updates time HH:MM"; fi ;;
+  esac
+fi
+
 if "$setup_ready"; then
   date -u +%FT%TZ | sudo tee "$STAMP" >/dev/null
   say "✓ setup complete. Answers saved to $SITE — re-run 'lacos setup' any time."

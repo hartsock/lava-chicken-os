@@ -34,7 +34,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tag: stable, gpu: amd, base: "ghcr.io/ublue-os/bazzite:stable" }
           - { tag: nvidia, gpu: nvidia, base: "ghcr.io/ublue-os/bazzite-nvidia-open:stable" }
     runs-on: ubuntu-24.04
     permissions: { contents: read }

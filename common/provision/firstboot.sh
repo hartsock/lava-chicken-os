@@ -33,8 +33,9 @@ fi
 run_step() {
   local script="$1"
   plog "==> $script"
-  if ! timeout --signal=TERM --kill-after=30 300 bash "$HERE/$script"; then
-    local rc=$?
+  local rc=0
+  timeout --signal=TERM --kill-after=30 300 bash "$HERE/$script" || rc=$?
+  if [ "$rc" -ne 0 ]; then
     [ "$rc" -ge 124 ] && pwarn "$script TIMED OUT after 5 min (killed)" \
                       || pwarn "$script failed (rc=$rc)"
     pwarn "re-run by hand: sudo bash $HERE/$script"

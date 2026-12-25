@@ -10,6 +10,18 @@ SteamOS). See [docs/REMOTE-DAYZERO.md](docs/REMOTE-DAYZERO.md) for the design.
 
 ## [Unreleased]
 
+### Fixed
+- **First boot no longer stalls on `50-nugget-agent.sh`.** It restarted `nugget-agent-tmux.service` with a
+  blocking `systemctl restart`, but that unit is ordered `After=multi-user.target` and first boot is *part of*
+  `multi-user.target`, so the job waited on the service running it until the 5-minute step timeout killed the
+  step. Now `--no-block`; the unit starts as soon as first boot finishes.
+- **`45-nugget-tmux.sh` no longer aborts on a service account with home `/`.** The per-user loops accepted any
+  uid 1000-64999 with an existing home, and `/` qualifies; the step then tried to create `//.newt` on the
+  read-only root. New `is_human_account` requires a home under `/home` or `/var/home`.
+- `firstboot.sh` `run_step` reported every failure as `rc=0` (`$?` after `if !`); it now reports the real code,
+  so a 5-minute timeout reads as TIMED OUT.
+- Both bugs made the nightly `test-boot` / `test-dualboot` smoke fail ("provisioning finished WITH FAILURES").
+
 ## [0.0.2]
 
 ### Added

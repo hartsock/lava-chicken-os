@@ -107,7 +107,7 @@ for sk in "$SKILLS_SRC"/*/; do
   cp -a "$sk"/. "/etc/skel/.newt/skills/$skn/"
 done
 while IFS=: read -r uname _ uid _ _ uhome _; do
-  [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
+  is_human_account "$uid" "$uhome" || continue
   install -d -m0755 -o "$uname" "$uhome/.newt/personas"
   install -m0644 -o "$uname" "$STATE/persona/nugget.md" "$uhome/.newt/personas/nugget.md"
   # Seed newt's config (chat model qwen2.5-coder:7b) so first-run skips its
@@ -170,7 +170,7 @@ else
   install -d -m0755 /etc/skel/.local/share/applications
   render_desktop > /etc/skel/.local/share/applications/nugget-agent.desktop
   while IFS=: read -r uname _ uid _ _ uhome _; do
-    [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
+    is_human_account "$uid" "$uhome" || continue
     install -d -m0755 -o "$uname" "$uhome/.local/share/applications"
     render_desktop > "$uhome/.local/share/applications/nugget-agent.desktop"
     chown "$uname" "$uhome/.local/share/applications/nugget-agent.desktop"
@@ -191,7 +191,7 @@ place_desktop_icon() {  # $1 = target .desktop path ; $2 = owner (or empty)
 }
 src="$desktop_src"; [ -f "$src" ] && install -D -m0755 "$src" /etc/skel/Desktop/nugget-agent.desktop
 while IFS=: read -r uname _ uid _ _ uhome _; do
-  [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
+  is_human_account "$uid" "$uhome" || continue
   src="$desktop_src"
   [ -f "$src" ] || src="$uhome/.local/share/applications/nugget-agent.desktop"   # SteamOS: rendered above
   [ -r "$src" ] || continue

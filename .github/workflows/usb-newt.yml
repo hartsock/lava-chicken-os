@@ -47,8 +47,9 @@ jobs:
         run: |
           chmod +x common/newt-bin/newt
           P=bazzite/system_files/usr/share/lava-chicken
-          mkdir -p "$P/brand"
+          mkdir -p "$P"
           rsync -a --delete common/ "$P/"
+          mkdir -p "$P/brand"
           cp VERSION "$P/VERSION"
           cp assets/brand/* "$P/brand/"
       - name: Build image

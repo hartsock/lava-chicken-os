@@ -1,0 +1,96 @@
+name: usb-newt
+# One-off installer ISOs that carry an unreleased newt. Publishes no image:
+# the image is built and tagged locally, so installed boxes still track GHCR.
+on:
+  push:
+    branches: ["usb/newt-0.9.0"]
+
+env:
+  NEWT_SHA: 796ea3ecea0f5ae93651581ffcbf08397fdbd867
+
+jobs:
+  newt:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Gilamonster-Foundation/newt-agent
+          ref: ${{ env.NEWT_SHA }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build newt
+        run: |
+          cargo build --release --locked -p newt-agent
+          ./target/release/newt --version | tee /dev/stderr | grep -q '0\.9\.0'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: newt-bin
+          path: target/release/newt
+          if-no-files-found: error
+
+  iso:
+    needs: newt
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tag: stable, gpu: amd, base: "ghcr.io/ublue-os/bazzite:stable" }
+          - { tag: nvidia, gpu: nvidia, base: "ghcr.io/ublue-os/bazzite-nvidia-open:stable" }
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
+        with: { tool-cache: true, docker-images: true, large-packages: true }
+      - uses: actions/download-artifact@v4
+        with: { name: newt-bin, path: common/newt-bin }
+      - name: Sync payload
+        run: |
+          chmod +x common/newt-bin/newt
+          P=bazzite/system_files/usr/share/lava-chicken
+          mkdir -p "$P/brand"
+          rsync -a --delete common/ "$P/"
+          cp VERSION "$P/VERSION"
+          cp assets/brand/* "$P/brand/"
+      - name: Build image
+        run: |
+          set -euxo pipefail
+          REF="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lava-chicken-os:${{ matrix.tag }}"
+          echo "REF=$REF" >>"$GITHUB_ENV"
+          sudo podman build --pull=newer --file bazzite/Containerfile \
+            --build-arg "BASE_IMAGE=${{ matrix.base }}" \
+            --build-arg LAVA_VARIANT=stable \
+            --build-arg "LAVA_GPU=${{ matrix.gpu }}" \
+            --build-arg "LAVA_GITHUB_USER=${{ vars.LAVA_GITHUB_USER || github.repository_owner }}" \
+            --build-arg "LAVA_BOX_NAME=${{ vars.LAVA_BOX_NAME || 'nugget' }}" \
+            --tag "$REF" ./bazzite
+      - name: Check newt inside the image
+        run: |
+          sudo podman run --rm --entrypoint /usr/bin/bash "$REF" -euo pipefail -c '
+            /usr/share/lava-chicken/bin/install-newt-release.sh /tmp/nb
+            /tmp/nb/newt --version | grep "0\.9\.0"
+            help=$(/tmp/nb/newt code --help)
+            for f in --persona --full-access --no-splash; do
+              grep -q -- "$f" <<<"$help" || { echo "newt code lacks $f"; exit 1; }
+            done'
+      - name: Build Anaconda install ISO
+        run: |
+          set -euxo pipefail
+          mkdir -p output
+          FEDORA_VER="$(sudo podman run --rm --entrypoint sh "$REF" -c '. /usr/lib/os-release && echo "$VERSION_ID"')"
+          F=https://dl.fedoraproject.org/pub/fedora/linux
+          sudo podman run --rm --privileged --security-opt label=type:unconfined_t \
+            -v /var/lib/containers/storage:/var/lib/containers/storage \
+            -v "$PWD/bazzite/image.toml":/config.toml:ro -v "$PWD/output":/output \
+            quay.io/centos-bootc/bootc-image-builder:latest \
+            --force-repo "$F/releases/$FEDORA_VER/Everything/x86_64/os/" \
+            --force-repo "$F/updates/$FEDORA_VER/Everything/x86_64/" \
+            --type anaconda-iso --rootfs btrfs --config /config.toml "$REF"
+          sudo chown -R "$(id -u):$(id -g)" output
+          find output -name '*.iso' -exec sha256sum {} +
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lacos-newt090-${{ matrix.tag }}
+          path: ./output/**/*.iso
+          if-no-files-found: error
+          retention-days: 7

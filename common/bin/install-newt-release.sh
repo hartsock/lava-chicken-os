@@ -9,6 +9,16 @@ REPO="${NEWT_REPO:-Gilamonster-Foundation/newt-agent}"
 BIN_DIR="${1:-/var/lib/lava-chicken/bin}"
 API="https://api.github.com/repos/${REPO}/releases/latest"
 
+# USB build (usb/newt-0.9.0): prefer a newt binary shipped inside the image.
+bundled="$(cd "$(dirname "$0")/.." && pwd)/newt-bin/newt"
+if [ -x "$bundled" ]; then
+  install -d -m0755 "$BIN_DIR"
+  install -m0755 "$bundled" "$BIN_DIR/newt"
+  echo "[nugget] installed bundled newt -> $BIN_DIR/newt"
+  "$BIN_DIR/newt" --version 2>/dev/null || true
+  exit 0
+fi
+
 command -v curl >/dev/null || { echo "curl required" >&2; exit 1; }
 
 # Asset naming (confirmed v0.7.2): newt-agent-v<VER>-linux-x86_64.tar.gz

@@ -62,8 +62,12 @@ for src in "$HERE/../persona/nugget-persona.md" \
 done
 
 # --- (re)start the resident session so it picks up newt + persona ------------
-systemctl restart nugget-agent-tmux.service 2>/dev/null \
-  || systemctl start nugget-agent-tmux.service 2>/dev/null \
+# --no-block is REQUIRED here: this runs inside lava-chicken-firstboot.service, which is part of
+# multi-user.target, while nugget-agent-tmux.service is ordered After=multi-user.target. A blocking
+# restart would queue behind the very service that is running it and sit until the 5-minute step
+# timeout (the nightly test-boot failure of 2026-11 .. 12). The unit starts as soon as first boot ends.
+systemctl restart --no-block nugget-agent-tmux.service 2>/dev/null \
+  || systemctl start --no-block nugget-agent-tmux.service 2>/dev/null \
   || pwarn "couldn't (re)start nugget-agent-tmux.service"
 
 plog "resident nugget agent ready. Attach: the 'nugget' desktop button, or"

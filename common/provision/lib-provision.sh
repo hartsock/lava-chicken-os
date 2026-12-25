@@ -88,6 +88,19 @@ NUGGET_TUI_GID=971
 STATE=/var/lib/lava-chicken              # per-machine writable-persistent state
 TMUX_SOCK=/run/nugget/tmux.sock
 
+# True for a real person's account: uid 1000..64999 AND a home under /home or
+# /var/home that exists. The home test matters: a service-style account with
+# uid >= 1000 and home "/" passes a bare `[ -d "$home" ]`, and every per-user step
+# then tries to create "//.newt" on the read-only ostree root and aborts the step
+# (the nightly test-boot failure of 2026-11 .. 12).
+is_human_account() {  # $1 = uid  $2 = home
+  [ "$1" -ge 1000 ] && [ "$1" -lt 65000 ] || return 1
+  case "$2" in
+    /home/?*|/var/home/?*) [ -d "$2" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 # Box + agent display name. Default "nugget"; setup may change it (e.g. arcade).
 # NOTE (v0.0.1 scope): this sets the HOSTNAME and the agent's PRESENTED identity
 # (persona name + GECOS). The underlying Unix service account stays `nugget` —
